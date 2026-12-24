@@ -1,0 +1,80 @@
+name: Update and test formula
+
+# Points the formula at the latest OrderRestro release, proves it installs and runs, then commits it.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formula
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: ${{ steps.b.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: b
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo Raktim94/orderrestro --json tagName -q .tagName)
+          f=Formula/orderrestro.rb
+          if grep -q "/tags/$tag.tar.gz" $f; then changed=false; else
+            changed=true
+            url="https://github.com/Raktim94/orderrestro/archive/refs/tags/$tag.tar.gz"
+            sha=$(curl -fsSL "$url" | sha256sum | cut -d' ' -f1)
+            sed -i "s|^  url .*|  url \"$url\"|; s|^  sha256 .*|  sha256 \"$sha\"|" $f
+          fi
+          if [ "$changed" = true ] || [ "${{ github.event_name }}" != schedule ]; then echo run=true; else echo run=false; fi >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with: { name: formula, path: Formula/orderrestro.rb }
+
+  test:
+    needs: bump
+    if: needs.bump.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Intel runner: the Apple silicon runners cannot run the virtual machine Docker needs.
+        os: [macos-15-intel, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: formula }
+      - name: brew install, test and start
+        run: |
+          [ "$RUNNER_OS" = Linux ] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew tap-new local/check --no-git
+          cp orderrestro.rb "$(brew --repository local/check)/Formula/"
+          brew trust local/check 2>/dev/null || true
+          brew install local/check/orderrestro
+          brew test local/check/orderrestro
+          orderrestro start || { orderrestro status; docker logs nodedr-orderrestro-backend | tail -40; exit 1; }
+          orderrestro token
+          orderrestro stop
+
+  commit:
+    needs: [bump, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: formula, path: Formula }
+      - run: |
+          git diff --quiet && exit 0
+          git config user.name Raktim
+          git config user.email mail@raktimranjit.com
+          git commit -am "orderrestro: $(sed -n 's|.*/tags/v\(.*\)\.tar\.gz"|\1|p' Formula/orderrestro.rb)"
+          git push

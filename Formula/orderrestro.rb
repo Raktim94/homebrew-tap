@@ -1,8 +1,8 @@
 class Orderrestro < Formula
   desc "Free self-hosted restaurant POS and management (runs in Docker)"
   homepage "https://orderrestro.nodedr.com/"
-  url "https://github.com/Raktim94/orderrestro/archive/refs/tags/v1.58.0.tar.gz"
-  sha256 "c3e5b7ba291422528fd5b877a25930e45a39d274f0182a5b918d48e815d05942"
+  url "https://github.com/Raktim94/orderrestro/archive/refs/tags/v1.58.1.tar.gz"
+  sha256 "8cf840da5961d11a6d86562b0403984d10c7c3e235873886f26bb3020c0eba6d"
   license "AGPL-3.0-only"
 
   on_macos do
